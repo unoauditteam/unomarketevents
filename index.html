@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EventFlow Calendar & Production Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-white">EventFlow Calendar</h1>
+        <p class="text-sm text-slate-400">Events, preparation listings, materials needed &amp; personnel tasks</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="syncStatus" class="text-xs px-3 py-1.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          Connecting...
+        </span>
+        <button id="btnNewEvent" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">
+          + New Event
+        </button>
+        <button id="btnExport" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 border border-slate-700">
+          Export JSON
+        </button>
+        <label class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 border border-slate-700 cursor-pointer">
+          Import JSON
+          <input id="inputImport" type="file" accept="application/json" class="hidden" />
+        </label>
+      </div>
+    </header>
+
+    <!-- Stats & Filters -->
+    <section class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Total Events</div>
+        <div id="statTotal" class="text-2xl font-semibold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-amber-300">Preparing</div>
+        <div id="statPreparing" class="text-2xl font-semibold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-sky-300">Scheduled</div>
+        <div id="statScheduled" class="text-2xl font-semibold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-purple-300">On-going</div>
+        <div id="statOngoing" class="text-2xl font-semibold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-emerald-300">Completed</div>
+        <div id="statCompleted" class="text-2xl font-semibold mt-1">0</div>
+      </div>
+    </section>
+
+    <!-- Toolbar -->
+    <section class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <button id="prevMonth" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-sm">‹</button>
+        <h2 id="monthLabel" class="text-lg font-semibold min-w-[180px] text-center"></h2>
+        <button id="nextMonth" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-sm">›</button>
+        <button id="todayBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:bg-slate-800 text-xs text-slate-300">Today</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="statusFilter" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-sm text-slate-200">
+          <option value="ALL">All Statuses</option>
+          <option value="Preparing">Preparing</option>
+          <option value="Scheduled">Scheduled</option>
+          <option value="On-going">On-going</option>
+          <option value="Completed">Completed</option>
+        </select>
+        <button id="viewCalendarBtn" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-sm text-white">Calendar</button>
+        <button id="viewListBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-300">List</button>
+      </div>
+    </section>
+
+    <!-- Calendar View -->
+    <section id="calendarView" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+      <div class="grid grid-cols-7 bg-slate-950/60 border-b border-slate-800 text-xs font-medium text-slate-400">
+        <div class="p-2.5 text-center">Sun</div>
+        <div class="p-2.5 text-center">Mon</div>
+        <div class="p-2.5 text-center">Tue</div>
+        <div class="p-2.5 text-center">Wed</div>
+        <div class="p-2.5 text-center">Thu</div>
+        <div class="p-2.5 text-center">Fri</div>
+        <div class="p-2.5 text-center">Sat</div>
+      </div>
+      <div id="calendarGrid" class="grid grid-cols-7 divide-x divide-y divide-slate-800"></div>
+    </section>
+
+    <!-- List View -->
+    <section id="listView" class="hidden space-y-3"></section>
+  </div>
+
+  <!-- Slide-over Event Editor Drawer -->
+  <div id="drawer" class="fixed inset-0 bg-black/60 hidden z-50 flex justify-end">
+    <div class="w-full max-w-2xl bg-slate-900 border-l border-slate-800 h-full overflow-y-auto p-6 space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 id="drawerTitle" class="text-lg font-semibold">Event Details</h3>
+        <button id="closeDrawer" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Event Title</label>
+          <input id="evTitle" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Date</label>
+          <input id="evDate" type="date" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Overall Status</label>
+          <select id="evStatus" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm">
+            <option value="Preparing">Preparing</option>
+            <option value="Scheduled">Scheduled</option>
+            <option value="On-going">On-going</option>
+            <option value="Completed">Completed</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Location / Notes</label>
+          <input id="evLocation" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div>
+        <div class="flex justify-between text-xs text-slate-400 mb-1">
+          <span>Checklist Completion</span>
+          <span id="progressLabel">0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="progressBar" class="h-full bg-emerald-500 transition-all" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex gap-2 border-b border-slate-800 pb-2">
+        <button data-tab="prep" class="tab-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-xs font-medium">Preparation Listing</button>
+        <button data-tab="materials" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-slate-300">Materials Needed</button>
+        <button data-tab="tasks" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-slate-300">Personnel Tasks</button>
+      </div>
+
+      <div id="tabContent" class="space-y-3"></div>
+
+      <div class="flex items-center justify-between pt-4 border-t border-slate-800">
+        <button id="deleteEventBtn" class="px-4 py-2 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 text-sm border border-rose-800">
+          Delete Event
+        </button>
+        <div class="flex gap-2">
+          <button id="cancelDrawerBtn" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Cancel</button>
+          <button id="saveEventBtn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white">
+            Save to Supabase
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. SUPABASE CONFIGURATION (Browser-safe Project URL + Publishable Key)
+    // =========================================================================
+    const SUPABASE_URL = "https://qiiwschnwdpydwwnbruo.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_GGYx9U3ksVsX76gyZkHtSg_CBBPce5b";
+    const TABLE_NAME = "events";
+    const LOCAL_CACHE_KEY = "eventflow_supabase_cache_v1";
+
+    const STATUSES = ["Preparing", "Scheduled", "On-going", "Completed"];
+    const STATUS_BADGES = {
+      "Preparing": "bg-amber-500/20 text-amber-300 border-amber-500/40",
+      "Scheduled": "bg-sky-500/20 text-sky-300 border-sky-500/40",
+      "On-going": "bg-purple-500/20 text-purple-300 border-purple-500/40",
+      "Completed": "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+    };
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+    let events = [];
+    let currentMonth = new Date();
+    currentMonth.setDate(1);
+    let viewMode = "calendar";
+    let editingEventId = null;
+    let activeTab = "prep";
+    let draftEvent = null;
+
+    function setSyncStatus(text, tone = "neutral") {
+      const el = document.getElementById("syncStatus");
+      const tones = {
+        neutral: "bg-slate-800 text-slate-300 border-slate-700",
+        ok: "bg-emerald-950 text-emerald-300 border-emerald-800",
+        busy: "bg-indigo-950 text-indigo-300 border-indigo-800",
+        err: "bg-rose-950 text-rose-300 border-rose-800"
+      };
+      el.className = `text-xs px-3 py-1.5 rounded-full border ${tones[tone] || tones.neutral}`;
+      el.textContent = text;
+    }
+
+    function getDefaultEvents() {
+      const today = new Date().toISOString().slice(0, 10);
+      return [
+        {
+          id: "evt-" + crypto.randomUUID().slice(0, 8),
+          title: "Year-End Production Briefing",
+          date: today,
+          status: "Preparing",
+          location: "Main Hall",
+          prep: [{ id: "p1", label: "Confirm stage run-of-show", status: "Scheduled" }],
+          materials: [{ id: "m1", label: "Wireless mics & HDMI cables", qty: "4 sets", status: "Preparing" }],
+          tasks: [{ id: "t1", label: "Audio check & cue sheet", assignee: "Tech Lead", status: "Preparing" }]
+        }
+      ];
+    }
+
+    // =========================================================================
+    // 2. SUPABASE PERSISTENCE LAYER
+    // =========================================================================
+    async function loadEventsFromSupabase() {
+      setSyncStatus("Syncing with Supabase...", "busy");
+      const { data, error } = await sb
+        .from(TABLE_NAME)
+        .select("id, data, updated_at")
+        .order("event_date", { ascending: true });
+
+      if (error) {
+        console.error("Supabase load error:", error);
+        setSyncStatus("Offline cache (DB error)", "err");
+        const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+        events = cached ? JSON.parse(cached) : getDefaultEvents();
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        // Seed starter data only when the database table is genuinely empty
+        const seeded = getDefaultEvents();
+        events = seeded;
+        await upsertEventsToSupabase(seeded);
+        setSyncStatus("Supabase synced (seeded)", "ok");
+        return;
+      }
+
+      events = data.map(row => row.data);
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(events));
+      setSyncStatus("Supabase synced", "ok");
+    }
+
+    async function upsertEventsToSupabase(list) {
+      if (!list.length) return true;
+      setSyncStatus("Saving to Supabase...", "busy");
+      const rows = list.map(ev => ({
+        id: ev.id,
+        title: ev.title,
+        event_date: ev.date,
+        status: ev.status,
+        data: ev,
+        updated_at: new Date().toISOString()
+      }));
+
+      const { error } = await sb.from(TABLE_NAME).upsert(rows, { onConflict: "id" });
+      if (error) {
+        console.error("Supabase save error:", error);
+        setSyncStatus("Save failed (cached locally)", "err");
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(events));
+        return false;
+      }
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(events));
+      setSyncStatus("Saved to Supabase", "ok");
+      return true;
+    }
+
+    async function deleteEventFromSupabase(id) {
+      setSyncStatus("Deleting...", "busy");
+      const { error } = await sb.from(TABLE_NAME).delete().eq("id", id);
+      if (error) {
+        console.error("Supabase delete error:", error);
+        setSyncStatus("Delete failed", "err");
+        return false;
+      }
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(events));
+      setSyncStatus("Deleted from Supabase", "ok");
+      return true;
+    }
+
+    // =========================================================================
+    // 3. RENDERING
+    // =========================================================================
+    function renderAll() {
+      renderStats();
+      renderMonthLabel();
+      if (viewMode === "calendar") {
+        document.getElementById("calendarView").classList.remove("hidden");
+        document.getElementById("listView").classList.add("hidden");
+        renderCalendar();
+      } else {
+        document.getElementById("calendarView").classList.add("hidden");
+        document.getElementById("listView").classList.remove("hidden");
+        renderList();
+      }
+    }
+
+    function getFilteredEvents() {
+      const filter = document.getElementById("statusFilter").value;
+      return filter === "ALL" ? events : events.filter(e => e.status === filter);
+    }
+
+    function renderStats() {
+      const counts = { Preparing: 0, Scheduled: 0, "On-going": 0, Completed: 0 };
+      events.forEach(e => { if (counts[e.status] !== undefined) counts[e.status]++; });
+      document.getElementById("statTotal").textContent = events.length;
+      document.getElementById("statPreparing").textContent = counts["Preparing"];
+      document.getElementById("statScheduled").textContent = counts["Scheduled"];
+      document.getElementById("statOngoing").textContent = counts["On-going"];
+      document.getElementById("statCompleted").textContent = counts["Completed"];
+    }
+
+    function renderMonthLabel() {
+      document.getElementById("monthLabel").textContent = currentMonth.toLocaleDateString("en-US", {
+        month: "long", year: "numeric"
+      });
+    }
+
+    function renderCalendar() {
+      const grid = document.getElementById("calendarGrid");
+      grid.innerHTML = "";
+      const year = currentMonth.getFullYear();
+      const month = currentMonth.getMonth();
+      const firstDay = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const filtered = getFilteredEvents();
+
+      for (let i = 0; i < firstDay; i++) {
+        const blank = document.createElement("div");
+        blank.className = "min-h-[110px] bg-slate-950/30 p-2";
+        grid.appendChild(blank);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const dayEvents = filtered.filter(e => e.date === iso);
+        const cell = document.createElement("div");
+        cell.className = "min-h-[110px] p-2 space-y-1 hover:bg-slate-800/40 cursor-pointer";
+        cell.innerHTML = `<div class="text-xs font-medium text-slate-400">${day}</div>`;
+
+        dayEvents.forEach(ev => {
+          const pill = document.createElement("button");
+          pill.className = `w-full text-left text-xs px-2 py-1 rounded border truncate ${STATUS_BADGES[ev.status] || ""}`;
+          pill.textContent = ev.title;
+          pill.onclick = (e) => { e.stopPropagation(); openDrawer(ev.id); };
+          cell.appendChild(pill);
+        });
+
+        cell.onclick = () => openNewEventDrawer(iso);
+        grid.appendChild(cell);
+      }
+    }
+
+    function renderList() {
+      const container = document.getElementById("listView");
+      container.innerHTML = "";
+      const filtered = getFilteredEvents().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      if (!filtered.length) {
+        container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-slate-400">No events match this filter.</div>`;
+        return;
+      }
+      filtered.forEach(ev => {
+        const card = document.createElement("div");
+        card.className = "bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 hover:border-slate-700 cursor-pointer";
+        card.onclick = () => openDrawer(ev.id);
+        card.innerHTML = `
+          <div>
+            <div class="font-semibold text-white">${escapeHtml(ev.title)}</div>
+            <div class="text-xs text-slate-400">${ev.date || "No date"} · ${escapeHtml(ev.location || "No location")}</div>
+          </div>
+          <div class="flex items-center gap-3 text-xs">
+            <span class="text-slate-400">${(ev.prep||[]).length} prep · ${(ev.materials||[]).length} materials · ${(ev.tasks||[]).length} tasks</span>
+            <span class="px-2.5 py-1 rounded-full border ${STATUS_BADGES[ev.status] || ""}">${ev.status}</span>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // =========================================================================
+    // 4. DRAWER & CHECKLIST EDITING
+    // =========================================================================
+    function openNewEventDrawer(dateStr) {
+      editingEventId = null;
+      draftEvent = {
+        id: "evt-" + crypto.randomUUID().slice(0, 8),
+        title: "",
+        date: dateStr || new Date().toISOString().slice(0, 10),
+        status: "Preparing",
+        location: "",
+        prep: [],
+        materials: [],
+        tasks: []
+      };
+      document.getElementById("drawerTitle").textContent = "Create Event";
+      document.getElementById("deleteEventBtn").classList.add("hidden");
+      fillDrawerFields();
+      openDrawerUI();
+    }
+
+    function openDrawer(id) {
+      const found = events.find(e => e.id === id);
+      if (!found) return;
+      editingEventId = id;
+      draftEvent = structuredClone(found);
+      document.getElementById("drawerTitle").textContent = "Edit Event";
+      document.getElementById("deleteEventBtn").classList.remove("hidden");
+      fillDrawerFields();
+      openDrawerUI();
+    }
+
+    function fillDrawerFields() {
+      document.getElementById("evTitle").value = draftEvent.title || "";
+      document.getElementById("evDate").value = draftEvent.date || "";
+      document.getElementById("evStatus").value = draftEvent.status || "Preparing";
+      document.getElementById("evLocation").value = draftEvent.location || "";
+      activeTab = "prep";
+      renderTabs();
+      renderProgress();
+    }
+
+    function openDrawerUI() {
+      document.getElementById("drawer").classList.remove("hidden");
+    }
+
+    function closeDrawerUI() {
+      document.getElementById("drawer").classList.add("hidden");
+      draftEvent = null;
+    }
+
+    function renderProgress() {
+      const all = [
+        ...(draftEvent.prep || []),
+        ...(draftEvent.materials || []),
+        ...(draftEvent.tasks || [])
+      ];
+      const pct = all.length ? Math.round((all.filter(i => i.status === "Completed").length / all.length) * 100) : 0;
+      document.getElementById("progressLabel").textContent = `${pct}%`;
+      document.getElementById("progressBar").style.width = `${pct}%`;
+    }
+
+    function renderTabs() {
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const active = btn.dataset.tab === activeTab;
+        btn.className = `tab-btn px-3 py-1.5 rounded-lg text-xs font-medium ${active ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`;
+      });
+
+      const content = document.getElementById("tabContent");
+      const listKey = activeTab; // 'prep' | 'materials' | 'tasks'
+      const items = draftEvent[listKey] || [];
+
+      content.innerHTML = `
+        <div class="flex gap-2">
+          <input id="newItemLabel" type="text" placeholder="Add ${activeTab === "prep" ? "preparation item" : activeTab === "materials" ? "material needed" : "personnel task"}..." class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          ${activeTab === "materials" ? `<input id="newItemQty" type="text" placeholder="Qty" class="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
+          ${activeTab === "tasks" ? `<input id="newItemAssignee" type="text" placeholder="Assignee" class="w-32 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
+          <button id="addItemBtn" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Add</button>
+        </div>
+        <div class="space-y-2">
+          ${items.map((item, idx) => `
+            <div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm">
+              <div class="min-w-0">
+                <div class="font-medium truncate">${escapeHtml(item.label)}</div>
+                ${item.qty ? `<div class="text-xs text-slate-400">Qty: ${escapeHtml(item.qty)}</div>` : ""}
+                ${item.assignee ? `<div class="text-xs text-slate-400">Assigned: ${escapeHtml(item.assignee)}</div>` : ""}
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <select data-idx="${idx}" class="item-status bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs">
+                  ${STATUSES.map(s => `<option value="${s}" ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select>
+                <button data-idx="${idx}" class="remove-item text-rose-400 hover:text-rose-300 text-xs px-1.5">✕</button>
+              </div>
+            </div>
+          `).join("") || `<div class="text-xs text-slate-500 py-2">No items yet.</div>`}
+        </div>
+      `;
+
+      document.getElementById("addItemBtn").onclick = () => {
+        const label = document.getElementById("newItemLabel").value.trim();
+        if (!label) return;
+        const entry = { id: "i-" + crypto.randomUUID().slice(0, 6), label, status: "Preparing" };
+        if (activeTab === "materials") entry.qty = document.getElementById("newItemQty").value.trim();
+        if (activeTab === "tasks") entry.assignee = document.getElementById("newItemAssignee").value.trim();
+        draftEvent[listKey].push(entry);
+        renderTabs();
+        renderProgress();
+      };
+
+      content.querySelectorAll(".item-status").forEach(sel => {
+        sel.onchange = () => {
+          draftEvent[listKey][Number(sel.dataset.idx)].status = sel.value;
+          renderProgress();
+        };
+      });
+
+      content.querySelectorAll(".remove-item").forEach(btn => {
+        btn.onclick = () => {
+          draftEvent[listKey].splice(Number(btn.dataset.idx), 1);
+          renderTabs();
+          renderProgress();
+        };
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    // =========================================================================
+    // 5. EVENT HANDLERS & INIT
+    // =========================================================================
+    document.getElementById("btnNewEvent").onclick = () => openNewEventDrawer();
+    document.getElementById("closeDrawer").onclick = closeDrawerUI;
+    document.getElementById("cancelDrawerBtn").onclick = closeDrawerUI;
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.onclick = () => { activeTab = btn.dataset.tab; renderTabs(); };
+    });
+
+    document.getElementById("saveEventBtn").onclick = async () => {
+      draftEvent.title = document.getElementById("evTitle").value.trim() || "Untitled Event";
+      draftEvent.date = document.getElementById("evDate").value;
+      draftEvent.status = document.getElementById("evStatus").value;
+      draftEvent.location = document.getElementById("evLocation").value.trim();
+
+      const idx = events.findIndex(e => e.id === draftEvent.id);
+      if (idx >= 0) events[idx] = draftEvent;
+      else events.push(draftEvent);
+
+      renderAll();
+      await upsertEventsToSupabase([draftEvent]);
+      closeDrawerUI();
+    };
+
+    document.getElementById("deleteEventBtn").onclick = async () => {
+      if (!editingEventId) return;
+      events = events.filter(e => e.id !== editingEventId);
+      renderAll();
+      await deleteEventFromSupabase(editingEventId);
+      closeDrawerUI();
+    };
+
+    document.getElementById("prevMonth").onclick = () => { currentMonth.setMonth(currentMonth.getMonth() - 1); renderAll(); };
+    document.getElementById("nextMonth").onclick = () => { currentMonth.setMonth(currentMonth.getMonth() + 1); renderAll(); };
+    document.getElementById("todayBtn").onclick = () => { currentMonth = new Date(); currentMonth.setDate(1); renderAll(); };
+    document.getElementById("statusFilter").onchange = renderAll;
+    document.getElementById("viewCalendarBtn").onclick = () => { viewMode = "calendar"; renderAll(); };
+    document.getElementById("viewListBtn").onclick = () => { viewMode = "list"; renderAll(); };
+
+    document.getElementById("btnExport").onclick = () => {
+      const blob = new Blob([JSON.stringify(events, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `eventflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+    };
+
+    document.getElementById("inputImport").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const imported = JSON.parse(await file.text());
+      if (!Array.isArray(imported)) return;
+      events = imported;
+      renderAll();
+      await upsertEventsToSupabase(imported);
+    };
+
+    (async function init() {
+      await loadEventsFromSupabase();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
