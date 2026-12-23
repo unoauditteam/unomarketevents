@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UNO Marketing Calendar &amp; Events Management</title>
+  <title>EventFlow Calendar &amp; Production Manager</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -37,9 +37,10 @@
     <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-white">EventFlow Calendar</h1>
-        <p class="text-sm text-slate-400">Events, preparation listings, materials needed &amp; personnel tasks</p>
+        <p class="text-sm text-slate-400">Events, preparation listings, materials needed, personnel tasks &amp; comments</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <span id="roleBadge" class="hidden text-xs px-3 py-1.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800 uppercase font-semibold"></span>
         <span id="syncStatus" class="text-xs px-3 py-1.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
           Waiting for login...
         </span>
@@ -133,15 +134,15 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div class="sm:col-span-2">
           <label class="block text-xs text-slate-400 mb-1">Event Title</label>
-          <input id="evTitle" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          <input id="evTitle" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm disabled:opacity-60" />
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Date</label>
-          <input id="evDate" type="date" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          <input id="evDate" type="date" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm disabled:opacity-60" />
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Overall Status</label>
-          <select id="evStatus" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm">
+          <select id="evStatus" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm disabled:opacity-60">
             <option value="Preparing">Preparing</option>
             <option value="Scheduled">Scheduled</option>
             <option value="On-going">On-going</option>
@@ -150,7 +151,7 @@
         </div>
         <div class="sm:col-span-2">
           <label class="block text-xs text-slate-400 mb-1">Location / Notes</label>
-          <input id="evLocation" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          <input id="evLocation" type="text" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm disabled:opacity-60" />
         </div>
       </div>
 
@@ -166,10 +167,11 @@
       </div>
 
       <!-- Tabs -->
-      <div class="flex gap-2 border-b border-slate-800 pb-2">
+      <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-2">
         <button data-tab="prep" class="tab-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-xs font-medium">Preparation Listing</button>
         <button data-tab="materials" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-slate-300">Materials Needed</button>
         <button data-tab="tasks" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-slate-300">Personnel Tasks</button>
+        <button data-tab="comments" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-slate-300">Comments</button>
       </div>
 
       <div id="tabContent" class="space-y-3"></div>
@@ -179,7 +181,7 @@
           Delete Event
         </button>
         <div class="flex gap-2">
-          <button id="cancelDrawerBtn" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Cancel</button>
+          <button id="cancelDrawerBtn" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Close</button>
           <button id="saveEventBtn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white">
             Save to Supabase
           </button>
@@ -219,6 +221,8 @@
     const loginSubmitBtn = document.getElementById("loginSubmitBtn");
     const btnLogout = document.getElementById("btnLogout");
 
+    let currentUser = null;
+    let currentRole = "viewer"; // 'viewer' | 'commenter' | 'editor'
     let events = [];
     let currentMonth = new Date();
     currentMonth.setDate(1);
@@ -226,6 +230,14 @@
     let editingEventId = null;
     let activeTab = "prep";
     let draftEvent = null;
+
+    function canEditEvents() {
+      return currentRole === "editor";
+    }
+
+    function canCommentEvents() {
+      return currentRole === "commenter" || currentRole === "editor";
+    }
 
     function setSyncStatus(text, tone = "neutral") {
       const el = document.getElementById("syncStatus");
@@ -256,8 +268,32 @@
     }
 
     // =========================================================================
-    // 2. SUPABASE PERSISTENCE LAYER
+    // 2. ROLE & SUPABASE PERSISTENCE LAYER
     // =========================================================================
+    async function loadMyRole() {
+      const { data: { user } } = await sb.auth.getUser();
+      currentUser = user;
+      if (!user) return;
+
+      const { data, error } = await sb
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id)
+        .single();
+
+      currentRole = (!error && data?.role) ? data.role : "viewer";
+
+      const badge = document.getElementById("roleBadge");
+      badge.textContent = currentRole;
+      badge.classList.remove("hidden");
+
+      const editAllowed = canEditEvents();
+      document.getElementById("btnNewEvent").classList.toggle("hidden", !editAllowed);
+      document.getElementById("saveEventBtn").classList.toggle("hidden", !editAllowed);
+      document.getElementById("deleteEventBtn").classList.toggle("hidden", !editAllowed);
+      document.getElementById("inputImport").closest("label").classList.toggle("hidden", !editAllowed);
+    }
+
     async function loadEventsFromSupabase() {
       setSyncStatus("Syncing with Supabase...", "busy");
       const { data, error } = await sb
@@ -274,10 +310,15 @@
       }
 
       if (!data || data.length === 0) {
-        const seeded = getDefaultEvents();
-        events = seeded;
-        await upsertEventsToSupabase(seeded);
-        setSyncStatus("Supabase synced (seeded)", "ok");
+        if (canEditEvents()) {
+          const seeded = getDefaultEvents();
+          events = seeded;
+          await upsertEventsToSupabase(seeded);
+          setSyncStatus("Supabase synced (seeded)", "ok");
+        } else {
+          events = [];
+          setSyncStatus("Supabase synced (empty)", "ok");
+        }
         return;
       }
 
@@ -287,6 +328,7 @@
     }
 
     async function upsertEventsToSupabase(list) {
+      if (!canEditEvents()) return false;
       if (!list.length) return true;
       setSyncStatus("Saving to Supabase...", "busy");
       const rows = list.map(ev => ({
@@ -311,6 +353,7 @@
     }
 
     async function deleteEventFromSupabase(id) {
+      if (!canEditEvents()) return false;
       setSyncStatus("Deleting...", "busy");
       const { error } = await sb.from(TABLE_NAME).delete().eq("id", id);
       if (error) {
@@ -384,7 +427,7 @@
         const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
         const dayEvents = filtered.filter(e => e.date === iso);
         const cell = document.createElement("div");
-        cell.className = "min-h-[110px] p-2 space-y-1 hover:bg-slate-800/40 cursor-pointer";
+        cell.className = `min-h-[110px] p-2 space-y-1 hover:bg-slate-800/40 ${canEditEvents() ? "cursor-pointer" : ""}`;
         cell.innerHTML = `<div class="text-xs font-medium text-slate-400">${day}</div>`;
 
         dayEvents.forEach(ev => {
@@ -395,7 +438,9 @@
           cell.appendChild(pill);
         });
 
-        cell.onclick = () => openNewEventDrawer(iso);
+        if (canEditEvents()) {
+          cell.onclick = () => openNewEventDrawer(iso);
+        }
         grid.appendChild(cell);
       }
     }
@@ -427,9 +472,10 @@
     }
 
     // =========================================================================
-    // 4. DRAWER & CHECKLIST EDITING
+    // 4. DRAWER, CHECKLISTS & COMMENTS
     // =========================================================================
     function openNewEventDrawer(dateStr) {
+      if (!canEditEvents()) return;
       editingEventId = null;
       draftEvent = {
         id: "evt-" + crypto.randomUUID().slice(0, 8),
@@ -452,17 +498,21 @@
       if (!found) return;
       editingEventId = id;
       draftEvent = structuredClone(found);
-      document.getElementById("drawerTitle").textContent = "Edit Event";
-      document.getElementById("deleteEventBtn").classList.remove("hidden");
+      document.getElementById("drawerTitle").textContent = canEditEvents() ? "Edit Event" : "Event Details";
+      document.getElementById("deleteEventBtn").classList.toggle("hidden", !canEditEvents());
       fillDrawerFields();
       openDrawerUI();
     }
 
     function fillDrawerFields() {
+      const editAllowed = canEditEvents();
       document.getElementById("evTitle").value = draftEvent.title || "";
       document.getElementById("evDate").value = draftEvent.date || "";
       document.getElementById("evStatus").value = draftEvent.status || "Preparing";
       document.getElementById("evLocation").value = draftEvent.location || "";
+      ["evTitle", "evDate", "evStatus", "evLocation"].forEach(id => {
+        document.getElementById(id).disabled = !editAllowed;
+      });
       activeTab = "prep";
       renderTabs();
       renderProgress();
@@ -488,6 +538,75 @@
       document.getElementById("progressBar").style.width = `${pct}%`;
     }
 
+    async function renderCommentsTab(content) {
+      content.innerHTML = `<div class="text-xs text-slate-400">Loading comments...</div>`;
+      if (!editingEventId) {
+        content.innerHTML = `<div class="text-xs text-slate-500 py-2">Save the event first before posting comments.</div>`;
+        return;
+      }
+
+      const { data, error } = await sb
+        .from("event_comments")
+        .select("id, author_email, body, created_at")
+        .eq("event_id", draftEvent.id)
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        content.innerHTML = `<div class="text-xs text-rose-400">Failed to load comments: ${escapeHtml(error.message)}</div>`;
+        return;
+      }
+
+      const commentAllowed = canCommentEvents();
+      const deleteAllowed = canEditEvents();
+
+      content.innerHTML = `
+        ${commentAllowed ? `
+          <div class="flex gap-2">
+            <input id="newCommentBody" type="text" placeholder="Write a comment..." class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+            <button id="postCommentBtn" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Post</button>
+          </div>
+        ` : `<div class="text-xs text-slate-500">Read-only access (viewer role cannot post comments).</div>`}
+        <div class="space-y-2">
+          ${(data || []).map(c => `
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm space-y-1">
+              <div class="flex items-center justify-between gap-2 text-xs text-slate-400">
+                <span>${escapeHtml(c.author_email)} · ${new Date(c.created_at).toLocaleString()}</span>
+                ${deleteAllowed ? `<button data-cid="${c.id}" class="del-comment text-rose-400 hover:text-rose-300">Delete</button>` : ""}
+              </div>
+              <div class="text-slate-200">${escapeHtml(c.body)}</div>
+            </div>
+          `).join("") || `<div class="text-xs text-slate-500 py-2">No comments yet.</div>`}
+        </div>
+      `;
+
+      const postBtn = document.getElementById("postCommentBtn");
+      if (postBtn) {
+        postBtn.onclick = async () => {
+          const input = document.getElementById("newCommentBody");
+          const body = input.value.trim();
+          if (!body || !currentUser) return;
+          postBtn.disabled = true;
+          const { error: insErr } = await sb.from("event_comments").insert({
+            event_id: draftEvent.id,
+            author_email: currentUser.email,
+            body
+          });
+          postBtn.disabled = false;
+          if (!insErr) {
+            input.value = "";
+            renderCommentsTab(content);
+          }
+        };
+      }
+
+      content.querySelectorAll(".del-comment").forEach(btn => {
+        btn.onclick = async () => {
+          const { error: delErr } = await sb.from("event_comments").delete().eq("id", btn.dataset.cid);
+          if (!delErr) renderCommentsTab(content);
+        };
+      });
+    }
+
     function renderTabs() {
       document.querySelectorAll(".tab-btn").forEach(btn => {
         const active = btn.dataset.tab === activeTab;
@@ -495,16 +614,25 @@
       });
 
       const content = document.getElementById("tabContent");
+
+      if (activeTab === "comments") {
+        renderCommentsTab(content);
+        return;
+      }
+
       const listKey = activeTab;
       const items = draftEvent[listKey] || [];
+      const editAllowed = canEditEvents();
 
       content.innerHTML = `
-        <div class="flex gap-2">
-          <input id="newItemLabel" type="text" placeholder="Add ${activeTab === "prep" ? "preparation item" : activeTab === "materials" ? "material needed" : "personnel task"}..." class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
-          ${activeTab === "materials" ? `<input id="newItemQty" type="text" placeholder="Qty" class="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
-          ${activeTab === "tasks" ? `<input id="newItemAssignee" type="text" placeholder="Assignee" class="w-32 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
-          <button id="addItemBtn" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Add</button>
-        </div>
+        ${editAllowed ? `
+          <div class="flex gap-2">
+            <input id="newItemLabel" type="text" placeholder="Add ${activeTab === "prep" ? "preparation item" : activeTab === "materials" ? "material needed" : "personnel task"}..." class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+            ${activeTab === "materials" ? `<input id="newItemQty" type="text" placeholder="Qty" class="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
+            ${activeTab === "tasks" ? `<input id="newItemAssignee" type="text" placeholder="Assignee" class="w-32 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />` : ""}
+            <button id="addItemBtn" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Add</button>
+          </div>
+        ` : ""}
         <div class="space-y-2">
           ${items.map((item, idx) => `
             <div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm">
@@ -514,15 +642,17 @@
                 ${item.assignee ? `<div class="text-xs text-slate-400">Assigned: ${escapeHtml(item.assignee)}</div>` : ""}
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <select data-idx="${idx}" class="item-status bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs">
+                <select data-idx="${idx}" ${editAllowed ? "" : "disabled"} class="item-status bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs disabled:opacity-70">
                   ${STATUSES.map(s => `<option value="${s}" ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}
                 </select>
-                <button data-idx="${idx}" class="remove-item text-rose-400 hover:text-rose-300 text-xs px-1.5">✕</button>
+                ${editAllowed ? `<button data-idx="${idx}" class="remove-item text-rose-400 hover:text-rose-300 text-xs px-1.5">✕</button>` : ""}
               </div>
             </div>
           `).join("") || `<div class="text-xs text-slate-500 py-2">No items yet.</div>`}
         </div>
       `;
+
+      if (!editAllowed) return;
 
       document.getElementById("addItemBtn").onclick = () => {
         const label = document.getElementById("newItemLabel").value.trim();
@@ -566,6 +696,7 @@
     });
 
     document.getElementById("saveEventBtn").onclick = async () => {
+      if (!canEditEvents()) return;
       draftEvent.title = document.getElementById("evTitle").value.trim() || "Untitled Event";
       draftEvent.date = document.getElementById("evDate").value;
       draftEvent.status = document.getElementById("evStatus").value;
@@ -581,7 +712,7 @@
     };
 
     document.getElementById("deleteEventBtn").onclick = async () => {
-      if (!editingEventId) return;
+      if (!canEditEvents() || !editingEventId) return;
       events = events.filter(e => e.id !== editingEventId);
       renderAll();
       await deleteEventFromSupabase(editingEventId);
@@ -604,6 +735,7 @@
     };
 
     document.getElementById("inputImport").onchange = async (e) => {
+      if (!canEditEvents()) return;
       const file = e.target.files?.[0];
       if (!file) return;
       const imported = JSON.parse(await file.text());
@@ -616,6 +748,7 @@
     async function startApp() {
       loginModal.classList.add("hidden");
       btnLogout.classList.remove("hidden");
+      await loadMyRole();
       await loadEventsFromSupabase();
       renderAll();
     }
