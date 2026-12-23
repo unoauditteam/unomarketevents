@@ -3,25 +3,35 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EventFlow Calendar & Production Manager</title>
+  <title>EventFlow Calendar &amp; Production Manager</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
+
+  <!-- Login Overlay -->
   <div id="loginModal" class="fixed inset-0 bg-slate-950 z-50 flex items-center justify-center p-4">
-  <form id="loginForm" class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-    <div>
-      <h2 class="text-xl font-bold text-white">EventFlow Login</h2>
-      <p class="text-xs text-slate-400">Sign in to access the event calendar</p>
-    </div>
-    <input id="loginEmail" type="email" required placeholder="Email address" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white" />
-    <input id="loginPassword" type="password" required placeholder="Password" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white" />
-    <p id="loginError" class="text-xs text-rose-400 hidden"></p>
-    <button type="submit" class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">
-      Sign In
-    </button>
-  </form>
-</div>
+    <form id="loginForm" class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl">
+      <div>
+        <h2 class="text-xl font-bold text-white">EventFlow Login</h2>
+        <p class="text-xs text-slate-400">Sign in to access the event calendar</p>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Email address</label>
+        <input id="loginEmail" type="email" required placeholder="you@company.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Password</label>
+        <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+      </div>
+      <p id="loginError" class="text-xs text-rose-400 hidden"></p>
+      <button id="loginSubmitBtn" type="submit" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white transition">
+        Sign In
+      </button>
+    </form>
+  </div>
+
+  <!-- Main App -->
   <div class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
     <!-- Header -->
     <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -31,7 +41,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <span id="syncStatus" class="text-xs px-3 py-1.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-          Connecting...
+          Waiting for login...
         </span>
         <button id="btnNewEvent" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">
           + New Event
@@ -43,13 +53,13 @@
           Import JSON
           <input id="inputImport" type="file" accept="application/json" class="hidden" />
         </label>
-        <button id="btnLogout" class="hidden px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 border border-slate-700">
+        <button id="btnLogout" class="hidden px-3 py-2 rounded-lg bg-rose-950 hover:bg-rose-900 text-sm text-rose-200 border border-rose-800">
           Sign Out
         </button>
       </div>
     </header>
 
-    <!-- Stats & Filters -->
+    <!-- Stats Cards -->
     <section class="grid grid-cols-2 sm:grid-cols-5 gap-3">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
         <div class="text-xs text-slate-400">Total Events</div>
@@ -113,7 +123,7 @@
   </div>
 
   <!-- Slide-over Event Editor Drawer -->
-  <div id="drawer" class="fixed inset-0 bg-black/60 hidden z-50 flex justify-end">
+  <div id="drawer" class="fixed inset-0 bg-black/60 hidden z-40 flex justify-end">
     <div class="w-full max-w-2xl bg-slate-900 border-l border-slate-800 h-full overflow-y-auto p-6 space-y-5">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 id="drawerTitle" class="text-lg font-semibold">Event Details</h3>
@@ -180,7 +190,7 @@
 
   <script>
     // =========================================================================
-    // 1. SUPABASE CONFIGURATION (Browser-safe Project URL + Publishable Key)
+    // 1. SUPABASE CONFIGURATION (Project URL + Publishable Key)
     // =========================================================================
     const SUPABASE_URL = "https://qiiwschnwdpydwwnbruo.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_GGYx9U3ksVsX76gyZkHtSg_CBBPce5b";
@@ -195,7 +205,19 @@
       "Completed": "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
     };
 
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false
+      }
+    });
+
+    const loginModal = document.getElementById("loginModal");
+    const loginForm = document.getElementById("loginForm");
+    const loginError = document.getElementById("loginError");
+    const loginSubmitBtn = document.getElementById("loginSubmitBtn");
+    const btnLogout = document.getElementById("btnLogout");
 
     let events = [];
     let currentMonth = new Date();
@@ -252,7 +274,6 @@
       }
 
       if (!data || data.length === 0) {
-        // Seed starter data only when the database table is genuinely empty
         const seeded = getDefaultEvents();
         events = seeded;
         await upsertEventsToSupabase(seeded);
@@ -311,10 +332,14 @@
       if (viewMode === "calendar") {
         document.getElementById("calendarView").classList.remove("hidden");
         document.getElementById("listView").classList.add("hidden");
+        document.getElementById("viewCalendarBtn").className = "px-3 py-1.5 rounded-lg bg-indigo-600 text-sm text-white";
+        document.getElementById("viewListBtn").className = "px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-300";
         renderCalendar();
       } else {
         document.getElementById("calendarView").classList.add("hidden");
         document.getElementById("listView").classList.remove("hidden");
+        document.getElementById("viewListBtn").className = "px-3 py-1.5 rounded-lg bg-indigo-600 text-sm text-white";
+        document.getElementById("viewCalendarBtn").className = "px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-sm text-slate-300";
         renderList();
       }
     }
@@ -470,7 +495,7 @@
       });
 
       const content = document.getElementById("tabContent");
-      const listKey = activeTab; // 'prep' | 'materials' | 'tasks'
+      const listKey = activeTab;
       const items = draftEvent[listKey] || [];
 
       content.innerHTML = `
@@ -531,7 +556,7 @@
     }
 
     // =========================================================================
-    // 5. EVENT HANDLERS & INIT
+    // 5. EVENT HANDLERS & AUTH BOOTSTRAP
     // =========================================================================
     document.getElementById("btnNewEvent").onclick = () => openNewEventDrawer();
     document.getElementById("closeDrawer").onclick = closeDrawerUI;
@@ -588,9 +613,46 @@
       await upsertEventsToSupabase(imported);
     };
 
-    (async function init() {
+    async function startApp() {
+      loginModal.classList.add("hidden");
+      btnLogout.classList.remove("hidden");
       await loadEventsFromSupabase();
       renderAll();
+    }
+
+    loginForm.onsubmit = async (e) => {
+      e.preventDefault();
+      loginError.classList.add("hidden");
+      loginSubmitBtn.disabled = true;
+      loginSubmitBtn.textContent = "Signing in...";
+
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      loginSubmitBtn.disabled = false;
+      loginSubmitBtn.textContent = "Sign In";
+
+      if (error) {
+        loginError.textContent = error.message;
+        loginError.classList.remove("hidden");
+        return;
+      }
+      await startApp();
+    };
+
+    btnLogout.onclick = async () => {
+      await sb.auth.signOut();
+      location.reload();
+    };
+
+    (async function init() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        await startApp();
+      } else {
+        loginModal.classList.remove("hidden");
+      }
     })();
   </script>
 </body>
